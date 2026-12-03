@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tabloop — Browser History &amp; Tab Cycle Engine</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --card: #ffffff;
+      --subtle: #f8fafc;
+      --border: #d8e0ea;
+      --text: #182230;
+      --muted: #5b687a;
+      --blue: #0969da;
+      --blue-soft: #eef5ff;
+      --green: #1a7f37;
+      --green-soft: #eafaf0;
+      --red: #cf222e;
+      --red-soft: #ffebe9;
+      --amber: #9a6700;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .inline-form {
+      margin: 0;
+      display: inline-flex;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .brand span {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .pill-healthy {
+      background: var(--green-soft);
+      border-color: #9be9a8;
+      color: var(--green);
+    }
+
+    .pill-broken {
+      background: var(--red-soft);
+      border-color: #ffaba8;
+      color: var(--red);
+    }
+
+    /* Browser Controls Card */
+    .controls-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tabs-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex: 1;
+    }
+
+    .tab-chip {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--subtle);
+      overflow: hidden;
+    }
+
+    .tab-chip.active {
+      background: var(--blue-soft);
+      border-color: var(--blue);
+    }
+
+    .tab-chip.broken {
+      border-color: var(--red);
+      background: var(--red-soft);
+    }
+
+    .tab-select {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      padding: 6px 10px;
+      font-size: 13px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tab-chip.active .tab-select {
+      color: var(--blue);
+      font-weight: 600;
+    }
+
+    .tab-id-tag {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+    }
+
+    .tab-chip.active .tab-id-tag {
+      color: var(--blue);
+    }
+
+    .tab-bang {
+      display: inline-grid;
+      place-items: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--red);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .tab-close {
+      border: none;
+      border-left: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 8px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .tab-close:hover {
+      background: var(--red-soft);
+      color: var(--red);
+    }
+
+    .btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn:hover:not(:disabled) {
+      border-color: var(--blue);
+      color: var(--blue);
+      background: var(--blue-soft);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn-primary {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #ffffff;
+      padding: 7px 16px;
+    }
+
+    .btn-primary:hover {
+      background: #0550ae;
+      border-color: #0550ae;
+      color: #ffffff;
+    }
+
+    .cycle-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .wrap-note {
+      font-size: 11px;
+      color: var(--blue);
+      background: var(--blue-soft);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .nav-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .url-form {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+      min-width: 240px;
+      margin: 0;
+    }
+
+    .url-input {
+      flex: 1;
+      padding: 7px 12px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-size: 13px;
+      color: var(--text);
+      background: #ffffff;
+    }
+
+    .url-input:focus {
+      outline: 2px solid rgba(9, 105, 218, 0.2);
+      border-color: var(--blue);
+    }
+
+    .alert-error {
+      padding: 8px 12px;
+      border-radius: 7px;
+      background: var(--red-soft);
+      border: 1px solid #ffaba8;
+      color: var(--red);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .bookmarks-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .bookmarks-list {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .bm-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+
+    .bm-btn {
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .bm-btn:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+
+    .bm-note {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Two-column Workspace */
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(350px, 1fr);
+      gap: 14px;
+      align-items: start;
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0;
+    }
+
+    .card-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* History Linked List */
+    .history-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 0;
+    }
+
+    .edge-hint {
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--subtle);
+      border: 1px dashed var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      white-space: nowrap;
+    }
+
+    .node-pair {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .node-card {
+      min-width: 145px;
+      max-width: 175px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+    }
+
+    .node-card.current {
+      background: var(--blue-soft);
+      border-color: var(--blue);
+    }
+
+    .node-card.broken {
+      background: var(--red-soft);
+      border-color: var(--red);
+    }
+
+    .node-badges {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #e9eef5;
+      color: var(--text);
+    }
+
+    .badge-current {
+      background: var(--blue);
+      color: #ffffff;
+    }
+
+    .badge-broken {
+      background: var(--red);
+      color: #ffffff;
+    }
+
+    .node-url {
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text);
+    }
+
+    .arrow-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+
+    .arrow-bad {
+      color: var(--red);
+      font-weight: 700;
+    }
+
+    /* Viewport */
+    .viewport-frame {
+      width: 100%;
+      height: 330px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #ffffff;
+    }
+
+    .viewport-empty {
+      height: 220px;
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      background: var(--subtle);
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 16px;
+      color: var(--muted);
+    }
+
+    .open-link {
+      color: var(--blue);
+      font-size: 12px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .open-link:hover {
+      text-decoration: underline;
+    }
+
+    .blocked-preview {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--subtle);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .blocked-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .blocked-title {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .blocked-url {
+      font-size: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--blue);
+      word-break: break-all;
+    }
+
+    .blocked-desc {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .blocked-reason {
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: #fff8c5;
+      border: 1px solid #d4a72c;
+      color: #633c01;
+      font-size: 12px;
+    }
+
+    .open-btn {
+      display: inline-block;
+      align-self: flex-start;
+      padding: 8px 16px;
+      border-radius: 7px;
+      background: var(--blue);
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+
+    .open-btn:hover {
+      background: #0550ae;
+    }
+
+    /* Tab Ring */
+    .ring-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .ring-info {
+      flex: 1;
+      min-width: 170px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .ring-info strong {
+      display: block;
+      color: var(--text);
+      margin-bottom: 4px;
+      font-size: 13px;
+    }
+
+    /* Integrity + Chaos */
+    .health-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .score-ok { font-weight: 700; color: var(--green); }
+    .score-bad { font-weight: 700; color: var(--red); }
+
+    .checks-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .chk {
+      text-align: center;
+      padding: 5px 4px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+    }
+
+    .chk.pass {
+      background: var(--green-soft);
+      border-color: #9be9a8;
+      color: var(--green);
+    }
+
+    .chk.fail {
+      background: var(--red-soft);
+      border-color: #ffaba8;
+      color: var(--red);
+    }
+
+    .fail-box {
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--red-soft);
+      border: 1px solid #ffaba8;
+      color: var(--red);
+      font-size: 12px;
+    }
+
+    .chaos-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+
+    .btn-danger {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid #ffaba8;
+      background: var(--red-soft);
+      color: var(--red);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .btn-danger:hover {
+      background: #ffd7d5;
+    }
+
+    .btn-heal {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .btn-heal.active {
+      background: var(--green-soft);
+      border-color: #9be9a8;
+      color: var(--green);
+    }
+
+    .btn-heal:hover {
+      border-color: var(--green);
+      color: var(--green);
+    }
+
+    /* Audit Log */
+    .log-list {
+      max-height: 190px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .log-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .log-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .log-badge {
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 10px;
+      flex-shrink: 0;
+    }
+
+    .log-badge.PASS { background: var(--green-soft); color: var(--green); }
+    .log-badge.FAIL { background: var(--red-soft); color: var(--red); }
+
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <h1>Tabloop</h1>
+        <span>Browser History &amp; Tab Cycle Simulator</span>
+      </div>
+      <div class="status-row">
+        <span class="pill {{ 'pill-healthy' if validation.healthy else 'pill-broken' }}">
+          {{ validation.status }} ({{ validation.passed_count }}/8)
+        </span>
+        <span class="pill">Page {{ page_pos }} of {{ total_pages }}</span>
+        <span class="pill">{{ tab_count }} {{ 'Tab' if tab_count == 1 else 'Tabs' }}</span>
+      </div>
+    </header>
+
+    <!-- Browser Input & Controls -->
+    <section class="controls-card">
+      <div class="tab-bar">
+        <div class="tabs-group">
+          {% for tab in tabs %}
+          <div class="tab-chip {{ 'active' if tab.tab_id == active_tab.tab_id else '' }} {{ 'broken' if tab.tab_id in validation.broken_tab_ids else '' }}">
+            <form class="inline-form" action="{{ url_for('switch_tab', tab_id=tab.tab_id) }}" method="post">
+              <button class="tab-select" type="submit" title="Switch to Tab {{ tab.tab_id }}">
+                {% if tab.tab_id in validation.broken_tab_ids %}
+                <span class="tab-bang">!</span>
+                {% endif %}
+                <span class="tab-id-tag">Tab {{ tab.tab_id }}:</span>
+                <span>{{ tab.title }}</span>
+              </button>
+            </form>
+            <form class="inline-form" action="{{ url_for('close_tab', tab_id=tab.tab_id) }}" method="post">
+              <button class="tab-close" type="submit" title="Close Tab {{ tab.tab_id }}">&times;</button>
+            </form>
+          </div>
+          {% endfor %}
+
+          <form class="inline-form" action="{{ url_for('new_tab') }}" method="post">
+            <button class="btn" type="submit">+ New Tab</button>
+          </form>
+        </div>
+
+        <div class="cycle-group">
+          <form class="inline-form" action="{{ url_for('cycle_prev') }}" method="post">
+            <button class="btn" type="submit">&lsaquo; Prev Tab</button>
+          </form>
+          <span class="wrap-note">wraps around</span>
+          <form class="inline-form" action="{{ url_for('cycle_next') }}" method="post">
+            <button class="btn" type="submit">Next Tab &rsaquo;</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="nav-bar">
+        <form class="inline-form" action="{{ url_for('back') }}" method="post">
+          <button class="btn" type="submit" {% if not can_back %}disabled{% endif %}>&larr; Back</button>
+        </form>
+        <form class="inline-form" action="{{ url_for('forward') }}" method="post">
+          <button class="btn" type="submit" {% if not can_forward %}disabled{% endif %}>Forward &rarr;</button>
+        </form>
+        <form class="url-form" action="{{ url_for('visit') }}" method="post">
+          <input
+            class="url-input"
+            type="text"
+            name="url"
+            value="{{ current_url }}"
+            placeholder="Enter a web address (e.g. wikipedia.org)"
+            aria-label="Web address"
+          >
+          <button class="btn btn-primary" type="submit">Visit</button>
+        </form>
+      </div>
+
+      {% if error_message %}
+      <div class="alert-error">{{ error_message }}</div>
+      {% endif %}
+
+      <div class="bookmarks-row">
+        <div class="bookmarks-list">
+          <span class="bm-label">Bookmarks:</span>
+          {% for bm in bookmarks %}
+          <form class="inline-form" action="{{ url_for('visit') }}" method="post">
+            <input type="hidden" name="url" value="{{ bm.url }}">
+            <button class="bm-btn" type="submit">{{ bm.label }}{% if bm.blocked %}*{% endif %}</button>
+          </form>
+          {% endfor %}
+        </div>
+        <span class="bm-note">* Refuses iframe embedding — use &ldquo;Open in new tab&rdquo; below.</span>
+      </div>
+    </section>
+
+    <!-- Main Output Grid -->
+    <div class="grid">
+      <!-- Left Column: Page History + Viewport -->
+      <div class="col">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Tab {{ active_tab.tab_id }} History (Doubly Linked List)</h2>
+            <span class="card-sub">Back/Forward: O(1) &middot; size = {{ xray.declared_size }}</span>
+          </div>
+
+          {% if xray.cards %}
+          <div class="history-strip">
+            {% if xray.earlier_count > 0 %}
+            <span class="edge-hint">{{ xray.earlier_count }} earlier</span>
+            {% endif %}
+
+            {% for card in xray.cards %}
+            <div class="node-pair">
+              {% if not loop.first %}
+              <div class="arrow-box">
+                <span class="{{ 'arrow-bad' if xray.cards[loop.index0 - 1].next_broken else '' }}">next &rarr;</span>
+                <span class="{{ 'arrow-bad' if card.prev_broken else '' }}">&larr; prev</span>
+              </div>
+              {% endif %}
+
+              <div class="node-card {{ 'current' if card.is_current else '' }} {{ 'broken' if card.is_broken else '' }}">
+                <div class="node-badges">
+                  {% if card.is_head %}<span class="badge">HEAD</span>{% endif %}
+                  {% if card.is_current %}<span class="badge badge-current">CURRENT</span>{% endif %}
+                  {% if card.is_tail %}<span class="badge">TAIL</span>{% endif %}
+                  {% if card.is_broken %}<span class="badge badge-broken">BROKEN</span>{% endif %}
+                </div>
+                <div class="node-url" title="{{ card.url }}">{{ card.url }}</div>
+              </div>
+            </div>
+            {% endfor %}
+
+            {% if xray.later_count > 0 %}
+            <span class="edge-hint">{{ xray.later_count }} later</span>
+            {% endif %}
+          </div>
+          {% else %}
+          <div class="edge-hint">No pages visited in Tab {{ active_tab.tab_id }} yet (size = {{ xray.declared_size }}).</div>
+          {% endif %}
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Page Preview</h2>
+            {% if current_url %}
+            <a class="open-link" href="{{ current_url }}" target="_blank" rel="noopener noreferrer">Open in new tab &nearr;</a>
+            {% else %}
+            <span class="card-sub">No page loaded</span>
+            {% endif %}
+          </div>
+
+          {% if current_url %}
+            {% if preview.frame_blocked %}
+            <iframe
+              class="viewport-frame"
+              src="{{ url_for('proxy', url=current_url) }}"
+              title="Active page viewport (proxied)"
+              sandbox="allow-scripts allow-popups allow-forms allow-popups-to-escape-sandbox"
+            ></iframe>
+            <div class="card-sub" style="margin-top:6px;">
+              Rendered via Tabloop proxy ({{ preview.host }} blocks direct framing with <code>{{ preview.reason }}</code>).
+            </div>
+            {% else %}
+            <iframe
+              class="viewport-frame"
+              src="{{ current_url }}"
+              title="Active page viewport"
+              referrerpolicy="no-referrer"
+            ></iframe>
+            {% endif %}
+          {% else %}
+          <div class="viewport-empty">
+            <div>
+              <strong>Tab {{ active_tab.tab_id }} is empty</strong>
+              <p>Type a URL above or click any bookmark to load a page.</p>
+            </div>
+          </div>
+          {% endif %}
+        </section>
+      </div>
+
+      <!-- Right Column: Tab Ring + Health/Chaos + Audit Log -->
+      <div class="col">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Tab Ring (Circular Doubly Linked List)</h2>
+            <span class="card-sub">Next/Prev Tab: O(1)</span>
+          </div>
+
+          <div class="ring-wrap">
+            <svg viewBox="0 0 256 220" width="210" height="180" role="img" aria-label="Circular doubly linked list of tabs">
+              <defs>
+                <marker id="arrow-normal" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L6,3 z" fill="#64748b"></path>
+                </marker>
+                <marker id="arrow-wrap" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+                  <path d="M0,0 L0,6 L6,3 z" fill="#0969da"></path>
+                </marker>
+              </defs>
+
+              <circle cx="128" cy="110" r="72" fill="none" stroke="#d8e0ea" stroke-dasharray="3 4"></circle>
+              <text x="128" y="106" text-anchor="middle" fill="#5b687a" font-size="10" font-weight="700">CIRCULAR</text>
+              <text x="128" y="121" text-anchor="middle" fill="#182230" font-size="11" font-weight="600">{{ tab_count }} {{ 'tab' if tab_count == 1 else 'tabs' }}</text>
+
+              {% for edge in ring_svg.edges %}
+              <path
+                d="{{ edge.path }}"
+                fill="none"
+                stroke="{{ '#0969da' if edge.is_wrap else '#64748b' }}"
+                stroke-width="{{ '2.2' if edge.is_wrap else '1.5' }}"
+                marker-end="{{ 'url(#arrow-wrap)' if edge.is_wrap else 'url(#arrow-normal)' }}"
+              ></path>
+              {% if edge.label %}
+              <text x="{{ edge.label_x }}" y="{{ edge.label_y }}" text-anchor="middle" fill="#0969da" font-size="10" font-weight="700">
+                {{ edge.label }}
+              </text>
+              {% endif %}
+              {% endfor %}
+
+              {% for node in ring_svg.nodes %}
+              <circle
+                cx="{{ node.x }}"
+                cy="{{ node.y }}"
+                r="22"
+                fill="{{ '#eef5ff' if node.is_active else '#ffffff' }}"
+                stroke="{{ '#cf222e' if node.is_broken else ('#0969da' if node.is_active else '#94a3b8') }}"
+                stroke-width="{{ '2.5' if node.is_active or node.is_broken else '1.5' }}"
+              ></circle>
+              <text x="{{ node.x }}" y="{{ node.y + 4 }}" text-anchor="middle" fill="#182230" font-size="11" font-weight="700">
+                {{ node.label }}
+              </text>
+              {% if node.is_broken %}
+              <circle cx="{{ node.badge_x }}" cy="{{ node.badge_y }}" r="8" fill="#cf222e"></circle>
+              <text x="{{ node.badge_x }}" y="{{ node.badge_y + 3.5 }}" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="700">!</text>
+              {% endif %}
+              {% endfor %}
+            </svg>
+
+            <div class="ring-info">
+              <strong>{{ ring_svg.wrap_text }}</strong>
+              Each tab links to both neighbours; the last tab connects back to the first so Next/Prev wrap automatically.
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Integrity Checks &amp; Self-Heal</h2>
+            <span class="card-sub">Floyd loop: {{ 'LOOP FOUND' if validation.floyd_loop_found else 'none' }}</span>
+          </div>
+
+          <div class="health-line">
+            <span class="{{ 'score-ok' if validation.healthy else 'score-bad' }}">
+              {{ validation.passed_count }}/8 checks passed ({{ validation.status }})
+            </span>
+          </div>
+
+          <div class="checks-grid">
+            {% for chk in validation.checks %}
+            <div class="chk {{ 'pass' if chk.passed else 'fail' }}" title="{{ chk.name }}">
+              {{ '✓' if chk.passed else '✕' }} {{ chk.number }} {{ chk.short_name }}
+            </div>
+            {% endfor %}
+          </div>
+
+          {% if not validation.healthy %}
+          <div class="fail-box">
+            {% for chk in validation.checks if not chk.passed %}
+            <div><strong>Check {{ chk.number }} failed:</strong> {{ chk.name }}</div>
+            {% for err in chk.errors %}
+            <div>&bull; {{ err }}</div>
+            {% endfor %}
+            {% endfor %}
+          </div>
+          {% endif %}
+
+          <div class="chaos-row">
+            <form class="inline-form" action="{{ url_for('inject') }}" method="post" style="width:100%;">
+              <button class="btn-danger" type="submit">Inject Pointer Bug</button>
+            </form>
+            <form class="inline-form" action="{{ url_for('heal') }}" method="post" style="width:100%;">
+              <button class="btn-heal {{ 'active' if not validation.healthy else '' }}" type="submit">Auto-Heal</button>
+            </form>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Action Audit Log</h2>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <span class="card-sub">{{ recent_logs|length }} of {{ total_logs }}</span>
+              <form class="inline-form" action="{{ url_for('export') }}" method="post">
+                <button class="btn" type="submit">Export .txt</button>
+              </form>
+            </div>
+          </div>
+
+          {% if recent_logs %}
+          <div class="log-list">
+            {% for entry in recent_logs %}
+            <div class="log-item">
+              <span class="log-text" title="{{ entry.format_line() }}">{{ entry.format_line() }}</span>
+              <span class="log-badge {{ entry.status }}">{{ entry.status }}</span>
+            </div>
+            {% endfor %}
+          </div>
+          {% else %}
+          <div class="card-sub">No actions logged yet. Visit a site or switch tabs to begin.</div>
+          {% endif %}
+        </section>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
