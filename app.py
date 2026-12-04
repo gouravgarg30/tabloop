@@ -356,6 +356,50 @@ def heal():
     return redirect(url_for("index"))
 
 
+def _rewrite_proxied_links(doc: str, base_url: str) -> str:
+    """Route clicked <a> links inside proxied pages back through Tabloop's history."""
+    anchor_pattern = re.compile(r"<a\b([^>]*?)>", re.IGNORECASE | re.DOTALL)
+    href_pattern = re.compile(r'(\bhref\s*=\s*)(["\'])([^"\']*)\2', re.IGNORECASE)
+    target_pattern = re.compile(r'\s*\btarget\s*=\s*(["\'])[^"\']*\1', re.IGNORECASE)
+
+    def _replace_anchor(match: re.Match[str]) -> str:
+        attrs = match.group(1)
+        href_match = href_pattern.search(attrs)
+        if not href_match:
+            return match.group(0)
+        raw_href = html.unescape(href_match.group(3)).strip()
+        if not raw_href or raw_href.startswith(("#", "mailto:", "tel:", "javascript:", "data:")):
+            return match.group(0)
+        resolved = urllib.parse.urljoin(base_url, raw_href)
+        parsed = urllib.parse.urlparse(resolved)
+        if parsed.scheme.lower() not in ("http", "https"):
+            return match.group(0)
+        proxied_href = url_for("open_link", url=resolved)
+        cleaned_attrs = target_pattern.sub("", attrs)
+        cleaned_attrs = href_pattern.sub(
+            lambda hm: f'{hm.group(1)}"{html.escape(proxied_href, quote=True)}"',
+            cleaned_attrs,
+            count=1,
+        )
+        return f'<a{cleaned_attrs} target="_top">'
+
+    return anchor_pattern.sub(_replace_anchor, doc)
+
+
+@app.get("/open-link")
+def open_link():
+    """Visit a link clicked inside Page Preview and redirect back to /."""
+    global pending_error
+    raw_url = request.args.get("url", "")
+    active_tab = engine.tab_ring.active_tab
+    current_url = active_tab.history.current.url if active_tab.history.current else ""
+    if raw_url and raw_url != current_url:
+        ok, msg = engine.visit(raw_url)
+        if not ok:
+            pending_error = msg
+    return redirect(url_for("index"))
+
+
 @app.get("/proxy")
 def proxy():
     """Fetch a public page server-side so frame-blocking sites can preview inside iframe."""
@@ -412,14 +456,15 @@ def proxy():
     except LookupError:
         doc = raw_bytes.decode("utf-8", errors="replace")
 
-    # Strip meta CSP/X-Frame-Options tags and inject <base> so CSS/assets resolve.
+    # Strip meta CSP/X-Frame-Options tags, inject <base>, and keep link clicks in Tabloop.
     doc = re.sub(
         r"<meta[^>]+http-equiv\s*=\s*['\"]?(?:Content-Security-Policy|X-Frame-Options)['\"]?[^>]*>",
         "",
         doc,
         flags=re.IGNORECASE,
     )
-    base_tag = f'<base href="{html.escape(final_url, quote=True)}" target="_blank">'
+    doc = _rewrite_proxied_links(doc, final_url)
+    base_tag = f'<base href="{html.escape(final_url, quote=True)}">'
     if re.search(r"<head[^>]*>", doc, re.IGNORECASE):
         doc = re.sub(
             r"(<head[^>]*>)",

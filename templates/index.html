@@ -792,10 +792,10 @@
 
       <div class="nav-bar">
         <form class="inline-form" action="{{ url_for('back') }}" method="post">
-          <button class="btn" type="submit" {% if not can_back %}disabled{% endif %}>&larr; Back</button>
+          <button class="btn" type="submit" title="Go to previous page in this tab" {% if not can_back %}disabled{% endif %}>&larr; Prev Page</button>
         </form>
         <form class="inline-form" action="{{ url_for('forward') }}" method="post">
-          <button class="btn" type="submit" {% if not can_forward %}disabled{% endif %}>Forward &rarr;</button>
+          <button class="btn" type="submit" title="Go to next page in this tab" {% if not can_forward %}disabled{% endif %}>Next Page &rarr;</button>
         </form>
         <form class="url-form" action="{{ url_for('visit') }}" method="post">
           <input
@@ -824,7 +824,7 @@
           </form>
           {% endfor %}
         </div>
-        <span class="bm-note">* Refuses iframe embedding — use &ldquo;Open in new tab&rdquo; below.</span>
+        <span class="bm-note">* Loads via Tabloop proxy in the frame (or use &ldquo;Open in new tab&rdquo;).</span>
       </div>
     </section>
 
@@ -877,11 +877,19 @@
         <section class="card">
           <div class="card-head">
             <h2 class="card-title">Page Preview</h2>
-            {% if current_url %}
-            <a class="open-link" href="{{ current_url }}" target="_blank" rel="noopener noreferrer">Open in new tab &nearr;</a>
-            {% else %}
-            <span class="card-sub">No page loaded</span>
-            {% endif %}
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <form class="inline-form" action="{{ url_for('back') }}" method="post">
+                <button class="btn" type="submit" style="padding:3px 9px; font-size:12px;" {% if not can_back %}disabled{% endif %}>&larr; Prev Page</button>
+              </form>
+              <form class="inline-form" action="{{ url_for('forward') }}" method="post">
+                <button class="btn" type="submit" style="padding:3px 9px; font-size:12px;" {% if not can_forward %}disabled{% endif %}>Next Page &rarr;</button>
+              </form>
+              {% if current_url %}
+              <a class="open-link" href="{{ current_url }}" target="_blank" rel="noopener noreferrer">Open in new tab &nearr;</a>
+              {% else %}
+              <span class="card-sub">No page loaded</span>
+              {% endif %}
+            </div>
           </div>
 
           {% if current_url %}
@@ -890,7 +898,7 @@
               class="viewport-frame"
               src="{{ url_for('proxy', url=current_url) }}"
               title="Active page viewport (proxied)"
-              sandbox="allow-scripts allow-popups allow-forms allow-popups-to-escape-sandbox"
+              sandbox="allow-scripts allow-popups allow-forms allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
             ></iframe>
             <div class="card-sub" style="margin-top:6px;">
               Rendered via Tabloop proxy ({{ preview.host }} blocks direct framing with <code>{{ preview.reason }}</code>).
