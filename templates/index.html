@@ -893,7 +893,15 @@
           </div>
 
           {% if current_url %}
-            {% if preview.frame_blocked %}
+            {% if preview.embed_url %}
+            <iframe
+              class="viewport-frame"
+              src="{{ preview.embed_url }}"
+              title="YouTube video player"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowfullscreen
+            ></iframe>
+            {% elif preview.frame_blocked %}
             <iframe
               class="viewport-frame"
               src="{{ url_for('proxy', url=current_url) }}"

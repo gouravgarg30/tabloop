@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 from html.parser import HTMLParser
+import json
 import math
 import os
 import re
@@ -71,17 +72,163 @@ def _check_frame_block(headers) -> str | None:
     return None
 
 
+def _extract_youtube_id(url: str) -> str | None:
+    """Return the YouTube video id for watch, short, youtu.be, or embed URLs."""
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www.") or host.startswith("m."):
+        host = host.split(".", 1)[1]
+    vid: str | None = None
+    if host == "youtu.be":
+        vid = parsed.path.strip("/").split("/")[0]
+    elif host == "youtube.com":
+        if parsed.path == "/watch":
+            vid = urllib.parse.parse_qs(parsed.query).get("v", [""])[0]
+        elif parsed.path.startswith(("/shorts/", "/embed/", "/live/")):
+            parts = [p for p in parsed.path.split("/") if p]
+            if len(parts) >= 2:
+                vid = parts[1]
+    if vid and re.fullmatch(r"[A-Za-z0-9_-]{6,20}", vid):
+        return vid
+    return None
+
+
+def _is_youtube_browse_url(url: str) -> bool:
+    """Return True for non-embed YouTube pages like homepage or search results."""
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host.startswith("www.") or host.startswith("m."):
+        host = host.split(".", 1)[1]
+    return host == "youtube.com" and _extract_youtube_id(url) is None
+
+
+def _render_youtube_proxy(doc: str, final_url: str) -> str | None:
+    """Extract ytInitialData videos from YouTube HTML into a playable 0-JS feed."""
+    marker = "ytInitialData"
+    idx = doc.find(marker)
+    if idx == -1:
+        return None
+    brace_idx = doc.find("{", idx)
+    if brace_idx == -1:
+        return None
+    try:
+        data, _ = json.JSONDecoder().raw_decode(doc, brace_idx)
+    except Exception:
+        return None
+
+    videos: list[dict[str, str]] = []
+    seen_ids: set[str] = set()
+
+    def _walk(node) -> None:
+        if len(videos) >= 18:
+            return
+        if isinstance(node, dict):
+            vr = node.get("videoRenderer")
+            if isinstance(vr, dict):
+                vid = vr.get("videoId")
+                if isinstance(vid, str) and vid not in seen_ids:
+                    seen_ids.add(vid)
+                    title_obj = vr.get("title") or {}
+                    title = title_obj.get("simpleText") or "".join(
+                        r.get("text", "") for r in title_obj.get("runs", []) if isinstance(r, dict)
+                    )
+                    chan_obj = vr.get("ownerText") or vr.get("longBylineText") or {}
+                    channel = chan_obj.get("simpleText") or "".join(
+                        r.get("text", "") for r in chan_obj.get("runs", []) if isinstance(r, dict)
+                    )
+                    length = (vr.get("lengthText") or {}).get("simpleText", "")
+                    views = (vr.get("shortViewCountText") or {}).get("simpleText", "")
+                    if title:
+                        videos.append(
+                            {
+                                "id": vid,
+                                "title": title,
+                                "channel": channel or "YouTube",
+                                "length": length,
+                                "views": views,
+                            }
+                        )
+            for val in node.values():
+                _walk(val)
+        elif isinstance(node, list):
+            for item in node:
+                _walk(item)
+
+    _walk(data)
+    parsed = urllib.parse.urlparse(final_url)
+    query_val = urllib.parse.parse_qs(parsed.query).get("search_query", [""])[0]
+    search_action = html.escape(url_for("youtube_search"), quote=True)
+    cards_html = []
+    for v in videos:
+        watch_url = f"https://www.youtube.com/watch?v={v['id']}"
+        href = html.escape(url_for("open_link", url=watch_url), quote=True)
+        thumb = f"https://i.ytimg.com/vi/{html.escape(v['id'], quote=True)}/hqdefault.jpg"
+        meta_parts = [p for p in (v["channel"], v["views"], v["length"]) if p]
+        meta_line = html.escape(" · ".join(meta_parts))
+        cards_html.append(
+            f'<a class="yt-card" href="{href}" target="_top">'
+            f'<img src="{thumb}" alt="thumbnail">'
+            f'<div class="yt-info"><div class="yt-title">{html.escape(v["title"])}</div>'
+            f'<div class="yt-meta">{meta_line}</div></div></a>'
+        )
+    grid = (
+        "".join(cards_html)
+        if cards_html
+        else "<p style='color:#5b687a;'>No videos extracted here. Try searching above (e.g., <em>data structures</em>) or paste any YouTube video URL directly in the address bar.</p>"
+    )
+    return (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'><style>"
+        "body{margin:0;padding:14px;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;background:#f8fafc;color:#182230;}"
+        ".yt-bar{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap;}"
+        ".yt-logo{font-weight:800;font-size:15px;color:#cf222e;}"
+        ".yt-form{display:flex;gap:6px;flex:1;min-width:200px;margin:0;}"
+        ".yt-input{flex:1;padding:6px 10px;border:1px solid #d8e0ea;border-radius:6px;font-size:13px;}"
+        ".yt-btn{padding:6px 12px;border:none;border-radius:6px;background:#cf222e;color:#fff;font-weight:600;cursor:pointer;}"
+        ".yt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(185px,1fr));gap:10px;}"
+        ".yt-card{display:flex;flex-direction:column;background:#fff;border:1px solid #d8e0ea;border-radius:8px;overflow:hidden;text-decoration:none;color:inherit;}"
+        ".yt-card:hover{border-color:#0969da;}"
+        ".yt-card img{width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;}"
+        ".yt-info{padding:8px;}"
+        ".yt-title{font-size:12px;font-weight:600;line-height:1.3;margin-bottom:4px;}"
+        ".yt-meta{font-size:11px;color:#5b687a;}"
+        "</style></head><body>"
+        "<div class='yt-bar'><span class='yt-logo'>YouTube</span>"
+        f"<form class='yt-form' action='{search_action}' method='post' target='_top'>"
+        f"<input class='yt-input' type='text' name='q' value='{html.escape(query_val, quote=True)}' placeholder='Search YouTube videos...'>"
+        "<button class='yt-btn' type='submit'>Search</button></form></div>"
+        f"<div class='yt-grid'>{grid}</div></body></html>"
+    )
+
+
 def inspect_remote_page(url: str) -> dict:
     """Probe URL headers and metadata (cached) to handle iframe-blocking sites cleanly."""
     if not url:
-        return {"frame_blocked": False}
+        return {"frame_blocked": False, "embed_url": ""}
     if url in _preview_cache:
         return _preview_cache[url]
 
     parsed = urllib.parse.urlparse(url)
     host = parsed.netloc or url
+    yt_id = _extract_youtube_id(url)
+    if yt_id:
+        res = {
+            "frame_blocked": False,
+            "embed_url": f"https://www.youtube.com/embed/{yt_id}",
+            "reason": "",
+            "title": f"YouTube Video ({yt_id})",
+            "description": "",
+            "status_code": 200,
+            "final_url": url,
+            "host": host,
+            "unreachable": False,
+            "error_detail": "",
+        }
+        _preview_cache[url] = res
+        return res
+
     result: dict = {
         "frame_blocked": False,
+        "embed_url": "",
         "reason": "",
         "title": host,
         "description": "",
@@ -400,6 +547,21 @@ def open_link():
     return redirect(url_for("index"))
 
 
+@app.post("/youtube-search")
+def youtube_search():
+    """Navigate to YouTube search results inside Tabloop."""
+    global pending_error
+    query = request.form.get("q", "").strip()
+    if not query:
+        target = "https://www.youtube.com"
+    else:
+        target = "https://www.youtube.com/results?" + urllib.parse.urlencode({"search_query": query})
+    ok, msg = engine.visit(target)
+    if not ok:
+        pending_error = msg
+    return redirect(url_for("index"))
+
+
 @app.get("/proxy")
 def proxy():
     """Fetch a public page server-side so frame-blocking sites can preview inside iframe."""
@@ -429,7 +591,7 @@ def proxy():
             status = getattr(resp, "status", 200)
             final_url = resp.geturl() or target_url
             ctype = resp.headers.get("Content-Type") or "text/html; charset=utf-8"
-            raw_bytes = resp.read(1_500_000)
+            raw_bytes = resp.read(2_500_000)
     except urllib.error.HTTPError as exc:
         status = exc.code
         final_url = target_url
@@ -455,6 +617,11 @@ def proxy():
         doc = raw_bytes.decode(charset, errors="replace")
     except LookupError:
         doc = raw_bytes.decode("utf-8", errors="replace")
+
+    if _is_youtube_browse_url(final_url):
+        yt_html = _render_youtube_proxy(doc, final_url)
+        if yt_html is not None:
+            return Response(yt_html, status=200, content_type="text/html; charset=utf-8")
 
     # Strip meta CSP/X-Frame-Options tags, inject <base>, and keep link clicks in Tabloop.
     doc = re.sub(
