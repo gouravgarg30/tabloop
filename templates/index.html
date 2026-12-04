@@ -901,16 +901,18 @@
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
               allowfullscreen
             ></iframe>
-            {% elif preview.frame_blocked %}
+            {% elif not preview.unreachable %}
             <iframe
               class="viewport-frame"
               src="{{ url_for('proxy', url=current_url) }}"
               title="Active page viewport (proxied)"
               sandbox="allow-scripts allow-popups allow-forms allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
             ></iframe>
+            {% if preview.frame_blocked %}
             <div class="card-sub" style="margin-top:6px;">
               Rendered via Tabloop proxy ({{ preview.host }} blocks direct framing with <code>{{ preview.reason }}</code>).
             </div>
+            {% endif %}
             {% else %}
             <iframe
               class="viewport-frame"

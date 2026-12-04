@@ -504,9 +504,12 @@ def heal():
 
 
 def _rewrite_proxied_links(doc: str, base_url: str) -> str:
-    """Route clicked <a> links inside proxied pages back through Tabloop's history."""
+    """Route clicked <a> links and GET <form> submissions through Tabloop's history."""
     anchor_pattern = re.compile(r"<a\b([^>]*?)>", re.IGNORECASE | re.DOTALL)
+    form_pattern = re.compile(r"<form\b([^>]*?)>", re.IGNORECASE | re.DOTALL)
     href_pattern = re.compile(r'(\bhref\s*=\s*)(["\'])([^"\']*)\2', re.IGNORECASE)
+    action_pattern = re.compile(r'(\baction\s*=\s*)(["\'])([^"\']*)\2', re.IGNORECASE)
+    method_pattern = re.compile(r'\bmethod\s*=\s*(["\']?)(\w+)\1', re.IGNORECASE)
     target_pattern = re.compile(r'\s*\btarget\s*=\s*(["\'])[^"\']*\1', re.IGNORECASE)
 
     def _replace_anchor(match: re.Match[str]) -> str:
@@ -530,7 +533,53 @@ def _rewrite_proxied_links(doc: str, base_url: str) -> str:
         )
         return f'<a{cleaned_attrs} target="_top">'
 
-    return anchor_pattern.sub(_replace_anchor, doc)
+    def _replace_form(match: re.Match[str]) -> str:
+        attrs = match.group(1)
+        m_match = method_pattern.search(attrs)
+        if m_match and m_match.group(2).lower() == "post":
+            return match.group(0)
+        a_match = action_pattern.search(attrs)
+        raw_action = html.unescape(a_match.group(3)).strip() if a_match else ""
+        resolved_action = urllib.parse.urljoin(base_url, raw_action) if raw_action else base_url
+        parsed = urllib.parse.urlparse(resolved_action)
+        if parsed.scheme.lower() not in ("http", "https"):
+            return match.group(0)
+        form_endpoint = html.escape(url_for("proxy_form"), quote=True)
+        cleaned_attrs = target_pattern.sub("", attrs)
+        if a_match:
+            cleaned_attrs = action_pattern.sub(
+                lambda am: f'{am.group(1)}"{form_endpoint}"',
+                cleaned_attrs,
+                count=1,
+            )
+        else:
+            cleaned_attrs = f'{cleaned_attrs} action="{form_endpoint}"'
+        hidden = (
+            f'<input type="hidden" name="__tabloop_action" '
+            f'value="{html.escape(resolved_action, quote=True)}">'
+        )
+        return f'<form{cleaned_attrs} target="_top">{hidden}'
+
+    doc = anchor_pattern.sub(_replace_anchor, doc)
+    return form_pattern.sub(_replace_form, doc)
+
+
+@app.get("/proxy-form")
+def proxy_form():
+    """Handle GET search/navigation forms submitted from proxied pages."""
+    global pending_error
+    action_url = request.args.get("__tabloop_action", "").strip()
+    if not action_url:
+        return redirect(url_for("index"))
+    params = [(k, v) for k, v in request.args.items(multi=True) if k != "__tabloop_action"]
+    parsed = urllib.parse.urlparse(action_url)
+    existing = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    merged_query = urllib.parse.urlencode(existing + params)
+    full_url = urllib.parse.urlunparse(parsed._replace(query=merged_query))
+    ok, msg = engine.visit(full_url)
+    if not ok:
+        pending_error = msg
+    return redirect(url_for("index"))
 
 
 @app.get("/open-link")
