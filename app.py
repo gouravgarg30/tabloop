@@ -12,12 +12,14 @@ import urllib.parse
 import urllib.request
 
 from flask import Flask, Response, redirect, render_template, request, send_file, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from engine import BrowserEngine, Tab, clean_url
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 engine = BrowserEngine()
 pending_error: str | None = None
 _preview_cache: dict[str, dict] = {}
@@ -157,11 +159,11 @@ def _render_youtube_proxy(doc: str, final_url: str) -> str | None:
     _walk(data)
     parsed = urllib.parse.urlparse(final_url)
     query_val = urllib.parse.parse_qs(parsed.query).get("search_query", [""])[0]
-    search_action = html.escape(url_for("youtube_search"), quote=True)
+    search_action = html.escape(url_for("youtube_search", _external=True), quote=True)
     cards_html = []
     for v in videos:
         watch_url = f"https://www.youtube.com/watch?v={v['id']}"
-        href = html.escape(url_for("open_link", url=watch_url), quote=True)
+        href = html.escape(url_for("open_link", url=watch_url, _external=True), quote=True)
         thumb = f"https://i.ytimg.com/vi/{html.escape(v['id'], quote=True)}/hqdefault.jpg"
         meta_parts = [p for p in (v["channel"], v["views"], v["length"]) if p]
         meta_line = html.escape(" · ".join(meta_parts))
@@ -246,7 +248,7 @@ def inspect_remote_page(url: str) -> dict:
     )
     raw_html = ""
     try:
-        with urllib.request.urlopen(req, timeout=2.0) as resp:
+        with urllib.request.urlopen(req, timeout=4.0) as resp:
             result["status_code"] = getattr(resp, "status", 200)
             result["final_url"] = resp.geturl() or url
             reason = _check_frame_block(resp.headers)
@@ -282,9 +284,10 @@ def inspect_remote_page(url: str) -> dict:
         if parser.description:
             result["description"] = parser.description[:260]
 
-    if len(_preview_cache) >= 64:
-        _preview_cache.clear()
-    _preview_cache[url] = result
+    if not result["unreachable"]:
+        if len(_preview_cache) >= 64:
+            _preview_cache.clear()
+        _preview_cache[url] = result
     return result
 
 BOOKMARKS: list[dict[str, str | bool]] = [
@@ -524,7 +527,7 @@ def _rewrite_proxied_links(doc: str, base_url: str) -> str:
         parsed = urllib.parse.urlparse(resolved)
         if parsed.scheme.lower() not in ("http", "https"):
             return match.group(0)
-        proxied_href = url_for("open_link", url=resolved)
+        proxied_href = url_for("open_link", url=resolved, _external=True)
         cleaned_attrs = target_pattern.sub("", attrs)
         cleaned_attrs = href_pattern.sub(
             lambda hm: f'{hm.group(1)}"{html.escape(proxied_href, quote=True)}"',
@@ -544,7 +547,7 @@ def _rewrite_proxied_links(doc: str, base_url: str) -> str:
         parsed = urllib.parse.urlparse(resolved_action)
         if parsed.scheme.lower() not in ("http", "https"):
             return match.group(0)
-        form_endpoint = html.escape(url_for("proxy_form"), quote=True)
+        form_endpoint = html.escape(url_for("proxy_form", _external=True), quote=True)
         cleaned_attrs = target_pattern.sub("", attrs)
         if a_match:
             cleaned_attrs = action_pattern.sub(
@@ -636,7 +639,7 @@ def proxy():
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:
             status = getattr(resp, "status", 200)
             final_url = resp.geturl() or target_url
             ctype = resp.headers.get("Content-Type") or "text/html; charset=utf-8"
